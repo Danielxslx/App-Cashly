@@ -17,7 +17,7 @@ const PASOS: Paso[] = [
     },
     {
         titulo: 'Elige "Transacción"',
-        texto: 'Busca "Transacción" en la lista. Selecciona tu tarjeta de Wallet y deja cualquier comercio y categoría.',
+        texto: 'Busca "Transacción" en la lista. Selecciona tus tarjetas de Wallet y deja cualquier comercio y categoría.',
     },
     {
         titulo: 'Que se ejecute sola',
@@ -33,13 +33,17 @@ const PASOS: Paso[] = [
         ojo: 'Si el iPhone llena el campo solo con "Texto codificado de URL", bórralo y elige Entrada de atajo → Cantidad.',
     },
     {
+        titulo: 'Agrega un tercer "Codificar URL" con la tarjeta',
+        texto: 'Igual que los anteriores, pero en la burbuja escoge "Tarjeta o pase". Luego toca esa burbuja otra vez y elige la propiedad Nombre.',
+    },
+    {
         titulo: 'Agrega "Texto" y pega tu enlace',
         texto: 'Busca la acción Texto. Copia tu enlace con el botón de arriba y pégalo dentro.',
     },
     {
-        titulo: 'Cambia COMERCIO y MONTO por las variables',
-        texto: 'Borra solo la palabra COMERCIO y en la barra encima del teclado toca "Texto codificado de URL" del primer Codificar. Haz lo mismo con MONTO usando el del segundo.',
-        ojo: 'No borres "comercio=" ni "monto=". Para estar seguro, toca cada burbuja → "Revelar acción": la primera debe resaltar el Codificar de Comercio y la segunda el de Cantidad.',
+        titulo: 'Cambia COMERCIO, MONTO y TARJETA',
+        texto: 'Borra solo la palabra COMERCIO y, en la barra encima del teclado, toca "Texto codificado de URL" del primer Codificar. Haz lo mismo con MONTO (segundo Codificar) y TARJETA (tercero).',
+        ojo: 'No borres "comercio=", "monto=" ni "tarjeta=". Para estar seguro, toca cada burbuja → "Revelar acción" y revisa que resalte el Codificar correcto.',
     },
     {
         titulo: 'Agrega "Abrir direcciones URL"',
@@ -58,7 +62,7 @@ export default function GuiaAtajo() {
     const probar = () =>
         router.push({
             pathname: '/ingest',
-            params: { comercio: 'Prueba Rappi', monto: '$1.000', tarjeta: 'Nu' },
+            params: { comercio: 'Prueba Rappi', monto: '$1.000', tarjeta: 'Tarjeta de prueba' },
         } as any);
 
     return (
@@ -71,8 +75,9 @@ export default function GuiaAtajo() {
 
                 <Text style={s.titulo}>Registra tus pagos de Apple Pay solos</Text>
                 <Text style={s.intro}>
-                    Cada vez que pagas con tu tarjeta, el iPhone abre Cashly con el comercio y el
-                    monto, y el gasto queda guardado. Se configura una sola vez, en unos 5 minutos.
+                    Cada vez que pagas con tu tarjeta, el iPhone abre Cashly con el comercio, el
+                    monto y la tarjeta, y el gasto queda guardado. Se configura una sola vez, en
+                    unos 5 minutos.
                 </Text>
 
                 <View style={s.cajaEnlace}>
@@ -119,7 +124,7 @@ export default function GuiaAtajo() {
                     <Text style={s.notaTitulo}>Si algo falla</Text>
                     <Text style={s.pasoTexto}>
                         Cashly muestra el motivo en pantalla. Revisa que hayas iniciado sesión, que
-                        las dos burbujas vengan de Codificar distintos y que no haya espacios ni saltos
+                        cada burbuja venga de un Codificar distinto y que no haya espacios ni saltos
                         de línea dentro del enlace.
                     </Text>
                 </View>

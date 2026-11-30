@@ -7,7 +7,7 @@ import { colores } from './tema';
 // Enlace con espacios para reemplazar en el Atajo
 export const enlaceAtajo = () =>
     Linking.createURL('/ingest', {
-        queryParams: { comercio: 'COMERCIO', monto: 'MONTO', tarjeta: 'Nu' },
+        queryParams: { comercio: 'COMERCIO', monto: 'MONTO', tarjeta: 'TARJETA' },
     });
 
 export default function EnlaceAtajo() {
@@ -19,7 +19,7 @@ export default function EnlaceAtajo() {
     const probar = () =>
         router.push({
             pathname: '/ingest',
-            params: { comercio: 'Prueba Rappi', monto: '$1.000', tarjeta: 'Nu' },
+            params: { comercio: 'Prueba Rappi', monto: '$1.000', tarjeta: 'Tarjeta de prueba' },
         } as any);
 
     return (
