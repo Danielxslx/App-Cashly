@@ -2,14 +2,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
-    ActivityIndicator,
-    Alert,
     KeyboardAvoidingView,
     Modal,
     Platform,
     Pressable,
     ScrollView,
-    Share,
     StyleSheet,
     Text,
     View,
@@ -29,16 +26,6 @@ import {
 import { colores } from '../../tema';
 import { Boton, Campo } from '../../ui';
 
-type TokenIngesta = {
-    id: string;
-    label: string | null;
-    created_at: number;
-    last_used_at: number | null;
-};
-
-const fechaCorta = (ms: number) =>
-    new Date(ms).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' });
-
 export default function Perfil() {
     const router = useRouter();
     const [nombre, setNombre] = useState('');
@@ -51,23 +38,6 @@ export default function Perfil() {
     const [aviso, setAviso] = useState('');
     const [guardando, setGuardando] = useState(false);
 
-    // captura automática (Atajo de iPhone)
-    const [tokens, setTokens] = useState<TokenIngesta[]>([]);
-    const [creando, setCreando] = useState(false);
-    const [errorToken, setErrorToken] = useState('');
-    const [tokenNuevo, setTokenNuevo] = useState('');
-
-    const cargarTokens = async () => {
-        try {
-            const r = await peticion('/ingest-tokens');
-            if (r.ok) {
-                setTokens(await r.json());
-            }
-        } catch {
-            // si falla, la lista queda como estaba
-        }
-    };
-
     useFocusEffect(
         useCallback(() => {
             const cargarDatos = async () => {
@@ -78,7 +48,6 @@ export default function Perfil() {
                 }
             };
             cargarDatos();
-            cargarTokens();
             esAdmin()
                 .then(setAdmin)
                 .catch(() => setAdmin(false));
@@ -127,57 +96,6 @@ export default function Perfil() {
         } finally {
             setGuardando(false);
         }
-    };
-
-    const crearToken = async () => {
-        setErrorToken('');
-        setCreando(true);
-        try {
-            const r = await peticion('/ingest-tokens', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ label: nombre ? `iPhone de ${nombre}` : 'Mi iPhone' }),
-            });
-            const d = await r.json();
-            if (r.ok) {
-                setTokenNuevo(d.token);
-                cargarTokens();
-            } else {
-                setErrorToken(d.error ?? 'No se pudo crear el token');
-            }
-        } catch {
-            setErrorToken('No se pudo conectar con el servidor');
-        } finally {
-            setCreando(false);
-        }
-    };
-
-    const revocarToken = (t: TokenIngesta) => {
-        Alert.alert(
-            'Revocar token',
-            'El atajo que use este token dejará de registrar gastos. ¿Continuar?',
-            [
-                { text: 'Cancelar', style: 'cancel' },
-                {
-                    text: 'Revocar',
-                    style: 'destructive',
-                    onPress: async () => {
-                        try {
-                            const r = await peticion(`/ingest-tokens/${encodeURIComponent(t.id)}`, {
-                                method: 'DELETE',
-                            });
-                            if (r.ok || r.status === 204) {
-                                cargarTokens();
-                            } else {
-                                setErrorToken('No se pudo revocar el token');
-                            }
-                        } catch {
-                            setErrorToken('No se pudo conectar con el servidor');
-                        }
-                    },
-                },
-            ]
-        );
     };
 
     const cerrarSesion = async () => {
@@ -240,44 +158,12 @@ export default function Perfil() {
                                 </Text>
                             </View>
                         </View>
-
-                        {tokens.map((t) => (
-                            <View key={t.id} style={s.tokenFila}>
-                                <Ionicons name="phone-portrait-outline" size={18} color={colores.texto2} />
-                                <View style={{ flex: 1 }}>
-                                    <Text style={s.tokenNombre}>{t.label ?? 'Atajo'}</Text>
-                                    <Text style={s.tokenDetalle}>
-                                        Creado {fechaCorta(t.created_at)} ·{' '}
-                                        {t.last_used_at
-                                            ? `usado ${fechaCorta(t.last_used_at)}`
-                                            : 'sin usar'}
-                                    </Text>
-                                </View>
-                                <Pressable onPress={() => revocarToken(t)} hitSlop={10}>
-                                    <Ionicons name="trash-outline" size={20} color={colores.gasto} />
-                                </Pressable>
-                            </View>
-                        ))}
-
-                        {errorToken ? <Text style={s.error}>{errorToken}</Text> : null}
-
                         <Pressable
-                            style={[s.botonToken, creando && { opacity: 0.7 }]}
-                            onPress={crearToken}
-                            disabled={creando}
+                            style={s.botonGuia}
+                            onPress={() => router.push('/guia-atajo' as any)}
                         >
-                            {creando ? (
-                                <ActivityIndicator color={colores.acento} />
-                            ) : (
-                                <>
-                                    <Ionicons name="add-circle-outline" size={20} color={colores.acento} />
-                                    <Text style={s.botonTokenTexto}>Generar token para el Atajo</Text>
-                                </>
-                            )}
-                        </Pressable>
-                        <Pressable style={s.guiaEnlace} onPress={() => router.push('/guia-atajo' as any)}>
-                            <Ionicons name="help-circle-outline" size={18} color={colores.acento} />
-                            <Text style={s.guiaEnlaceTexto}>¿Cómo lo configuro? Ver guía paso a paso</Text>
+                            <Ionicons name="help-circle-outline" size={20} color={colores.acento} />
+                            <Text style={s.botonGuiaTexto}>Ver guía paso a paso</Text>
                         </Pressable>
                     </View>
                 </View>
@@ -360,42 +246,6 @@ export default function Perfil() {
                         </Pressable>
                     </View>
                 </KeyboardAvoidingView>
-            </Modal>
-
-            {/* Token recién creado (se muestra una sola vez) */}
-            <Modal
-                visible={tokenNuevo !== ''}
-                animationType="slide"
-                transparent
-                onRequestClose={() => setTokenNuevo('')}
-            >
-                <View style={s.fondoModal}>
-                    <View style={{ flex: 1 }} />
-                    <View style={s.hoja}>
-                        <View style={s.agarre} />
-                        <View style={s.iconoLlave}>
-                            <Ionicons name="key-outline" size={30} color="#B45309" />
-                        </View>
-                        <Text style={[s.tituloHoja, { textAlign: 'center' }]}>Tu token del Atajo</Text>
-                        <Text style={s.tokenAyuda}>
-                            Solo se muestra ahora. Cópialo (mantén presionado) o compártelo para
-                            pegarlo en el Atajo.
-                        </Text>
-                        <View style={s.cajaToken}>
-                            <Text selectable style={s.tokenTexto}>
-                                {tokenNuevo}
-                            </Text>
-                        </View>
-                        <Pressable
-                            style={s.compartir}
-                            onPress={() => Share.share({ message: tokenNuevo })}
-                        >
-                            <Ionicons name="share-outline" size={18} color={colores.acento} />
-                            <Text style={s.compartirTexto}>Copiar o compartir</Text>
-                        </Pressable>
-                        <Boton texto="Listo" onPress={() => setTokenNuevo('')} />
-                    </View>
-                </View>
             </Modal>
         </View>
     );
@@ -481,18 +331,7 @@ const s = StyleSheet.create({
     captura: { padding: 16 },
     capturaFila: { flexDirection: 'row', alignItems: 'center', gap: 14 },
     capturaDesc: { fontSize: 13, color: colores.texto2, marginTop: 2, lineHeight: 18 },
-    tokenFila: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        marginTop: 14,
-        paddingTop: 14,
-        borderTopWidth: 1,
-        borderTopColor: colores.bordes,
-    },
-    tokenNombre: { fontSize: 14.5, fontWeight: '700', color: colores.texto },
-    tokenDetalle: { fontSize: 12.5, color: colores.texto2, marginTop: 2 },
-    botonToken: {
+    botonGuia: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
@@ -502,7 +341,7 @@ const s = StyleSheet.create({
         borderRadius: 14,
         backgroundColor: '#E8ECFF',
     },
-    botonTokenTexto: { color: colores.acento, fontWeight: '800', fontSize: 14.5 },
+    botonGuiaTexto: { color: colores.acento, fontWeight: '800', fontSize: 14.5 },
 
     version: { textAlign: 'center', color: colores.placeholder, fontSize: 12.5, marginTop: 30, fontWeight: '600' },
 
@@ -518,35 +357,4 @@ const s = StyleSheet.create({
     tituloHoja: { fontSize: 22, color: colores.texto, fontWeight: '800', marginBottom: 18 },
     error: { color: colores.gasto, textAlign: 'center', marginTop: 10, marginBottom: 4 },
     cancelar: { color: colores.texto2, textAlign: 'center', marginTop: 18, fontWeight: '600' },
-
-    iconoLlave: {
-        width: 64,
-        height: 64,
-        borderRadius: 22,
-        backgroundColor: '#FEF3C7',
-        alignItems: 'center',
-        justifyContent: 'center',
-        alignSelf: 'center',
-        marginBottom: 14,
-    },
-    tokenAyuda: { fontSize: 14, color: colores.texto2, textAlign: 'center', lineHeight: 20, marginTop: -8, marginBottom: 18 },
-    cajaToken: {
-        backgroundColor: colores.tarjeta,
-        borderWidth: 1.5,
-        borderColor: colores.bordes,
-        borderRadius: 16,
-        padding: 16,
-        marginBottom: 14,
-    },
-    tokenTexto: { color: colores.texto, fontSize: 13.5, fontWeight: '600', textAlign: 'center', lineHeight: 20 },
-    compartir: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        marginBottom: 20,
-    },
-    compartirTexto: { color: colores.acento, fontWeight: '700', fontSize: 14 },
-    guiaEnlace: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 14 },
-    guiaEnlaceTexto: { color: colores.acento, fontWeight: '700', fontSize: 13.5 },
 });
