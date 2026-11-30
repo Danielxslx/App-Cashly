@@ -1,13 +1,24 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as Linking from 'expo-linking';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { peticion } from '../api';
 import { colores } from '../tema';
 
-// Toma un parámetro del enlace como texto limpio
-const texto = (v: string | string[] | undefined) =>
-    (Array.isArray(v) ? v[0] : v ?? '').trim();
+type Datos = { comercio: string; monto: string; tarjeta: string };
+
+// Toma un parámetro como texto limpio
+const texto = (v: unknown) => {
+    const x = Array.isArray(v) ? v[0] : v;
+    return typeof x === 'string' ? x.trim() : '';
+};
+
+const datosDe = (q: Record<string, unknown> | null | undefined): Datos => ({
+    comercio: texto(q?.comercio),
+    monto: texto(q?.monto),
+    tarjeta: texto(q?.tarjeta),
+});
 
 // Entiende "$27.900", "27.900,00", "COP 27,900.00", "27900"...
 export function leerMonto(bruto: string): number {
@@ -50,17 +61,18 @@ export default function Ingest() {
     const router = useRouter();
     const p = useLocalSearchParams();
     const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' });
-    const ultimo = useRef('');
+    const ultimos = useRef<Datos>({ comercio: '', monto: '', tarjeta: '' });
+    const procesado = useRef({ clave: '', hora: 0 });
 
-    const registrar = async () => {
+    const registrar = async (d: Datos) => {
+        ultimos.current = d;
         setEstado({ tipo: 'cargando' });
-        const comercio = (texto(p.comercio) || 'Pago con Apple Pay').slice(0, 200);
-        const montoBruto = texto(p.monto);
-        const monto = leerMonto(montoBruto);
-        const tarjeta = (texto(p.tarjeta) || 'Apple Pay').slice(0, 60);
+        const comercio = (d.comercio || 'Pago con Apple Pay').slice(0, 200);
+        const monto = leerMonto(d.monto);
+        const tarjeta = (d.tarjeta || 'Apple Pay').slice(0, 60);
 
         if (monto <= 0) {
-            setEstado({ tipo: 'error', mensaje: `No entendí el monto: "${montoBruto}"` });
+            setEstado({ tipo: 'error', mensaje: `No entendí el monto: "${d.monto}"` });
             return;
         }
 
@@ -79,8 +91,8 @@ export default function Ingest() {
             } else if (r.status === 401) {
                 setEstado({ tipo: 'error', mensaje: 'Inicia sesión en Cashly y vuelve a intentarlo' });
             } else {
-                const d = await r.json().catch(() => ({}));
-                const msg = typeof d.error === 'string' ? d.error : JSON.stringify(d.error ?? d);
+                const e = await r.json().catch(() => ({}));
+                const msg = typeof e.error === 'string' ? e.error : JSON.stringify(e.error ?? e);
                 setEstado({ tipo: 'error', mensaje: `Error ${r.status}: ${msg}` });
             }
         } catch {
@@ -88,13 +100,30 @@ export default function Ingest() {
         }
     };
 
-    // Se ejecuta una vez por cada pago nuevo que llegue
+    // Evita registrar dos veces el mismo enlace en menos de 5 segundos
+    const procesar = (d: Datos) => {
+        const clave = `${d.comercio}|${d.monto}|${d.tarjeta}`;
+        const ahora = Date.now();
+        if (procesado.current.clave === clave && ahora - procesado.current.hora < 5000) return;
+        procesado.current = { clave, hora: ahora };
+        registrar(d);
+    };
+
+    // 1. Cuando la pantalla se abre
     useEffect(() => {
-        const clave = `${texto(p.comercio)}|${texto(p.monto)}|${texto(p.tarjeta)}`;
-        if (ultimo.current === clave) return;
-        ultimo.current = clave;
-        registrar();
-    }, [p.comercio, p.monto, p.tarjeta]);
+        procesar(datosDe(p));
+    }, []);
+
+    // 2. Cuando llega un enlace nuevo con la pantalla ya abierta
+    useEffect(() => {
+        const sub = Linking.addEventListener('url', ({ url }) => {
+            const { path, queryParams } = Linking.parse(url);
+            if (path && path.includes('ingest')) {
+                procesar(datosDe(queryParams));
+            }
+        });
+        return () => sub.remove();
+    }, []);
 
     return (
         <View style={styles.contenedor}>
@@ -126,7 +155,7 @@ export default function Ingest() {
                     </View>
                     <Text style={styles.titulo}>No se pudo registrar</Text>
                     <Text style={styles.detalle}>{estado.mensaje}</Text>
-                    <Pressable style={styles.secundario} onPress={registrar}>
+                    <Pressable style={styles.secundario} onPress={() => registrar(ultimos.current)}>
                         <Text style={styles.textoSecundario}>Reintentar</Text>
                     </Pressable>
                 </>
