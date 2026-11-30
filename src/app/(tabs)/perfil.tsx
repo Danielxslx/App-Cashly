@@ -17,6 +17,7 @@ import {
 import { esAdmin } from '../../admin';
 import { peticion } from '../../api';
 import { API } from '../../config';
+import EnlaceAtajo from '../../EnlaceAtajo';
 import {
     guardarRefresh,
     guardarToken,
@@ -42,6 +43,7 @@ export default function Perfil() {
     const router = useRouter();
     const [nombre, setNombre] = useState('');
     const [correo, setCorreo] = useState('');
+    const [admin, setAdmin] = useState(false);
     const [modalAbierto, setModalAbierto] = useState(false);
     const [actual, setActual] = useState('');
     const [nueva, setNueva] = useState('');
@@ -54,9 +56,6 @@ export default function Perfil() {
     const [creando, setCreando] = useState(false);
     const [errorToken, setErrorToken] = useState('');
     const [tokenNuevo, setTokenNuevo] = useState('');
-
-    // rol de administrador
-    const [admin, setAdmin] = useState(false);
 
     const cargarTokens = async () => {
         try {
@@ -80,7 +79,9 @@ export default function Perfil() {
             };
             cargarDatos();
             cargarTokens();
-            esAdmin().then(setAdmin);
+            esAdmin()
+                .then(setAdmin)
+                .catch(() => setAdmin(false));
         }, [])
     );
 
@@ -281,18 +282,17 @@ export default function Perfil() {
                     </View>
                 </View>
 
+                <EnlaceAtajo />
+
                 {admin ? (
                     <>
                         <Text style={[s.grupo, { marginTop: 26 }]}>Administración</Text>
                         <View style={s.lista}>
                             <Pressable style={s.opcion} onPress={() => router.push('/resumen' as any)}>
-                                <View style={[s.opcionIcono, { backgroundColor: '#E7F8EE' }]}>
-                                    <Ionicons name="stats-chart" size={20} color={colores.ok} />
+                                <View style={[s.opcionIcono, { backgroundColor: '#E8ECFF' }]}>
+                                    <Ionicons name="stats-chart" size={20} color={colores.acento} />
                                 </View>
-                                <View style={{ flex: 1 }}>
-                                    <Text style={s.opcionTexto}>Panel de administrador</Text>
-                                    <Text style={s.capturaDesc}>Usuarios, actividad y cuentas</Text>
-                                </View>
+                                <Text style={[s.opcionTexto, { flex: 1 }]}>Panel de administrador</Text>
                                 <Ionicons name="chevron-forward" size={20} color={colores.placeholder} />
                             </Pressable>
                         </View>
