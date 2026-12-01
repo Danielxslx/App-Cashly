@@ -161,6 +161,10 @@ export default function Transacciones() {
         return true;
     });
 
+    const aprobadasFiltradas = filtradas.filter((t) => t.status === 'approved');
+    const totalGastado = aprobadasFiltradas.reduce((suma, t) => suma + t.amount, 0);
+    const declinadasFiltradas = filtradas.length - aprobadasFiltradas.length;
+
     const ordenadas = [...filtradas].sort(
         (a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime()
     );
@@ -242,6 +246,21 @@ export default function Transacciones() {
                         </Pressable>
                     ))}
                 </ScrollView>
+
+                {!cargando ? (
+                    <View style={styles.totalCaja}>
+                        <Text style={styles.totalEtiqueta}>
+                            {hayFiltro ? 'Total con este filtro' : 'Total gastado'}
+                        </Text>
+                        <Text style={styles.totalMonto}>
+                            $ {totalGastado.toLocaleString('es-CO')}
+                        </Text>
+                        <Text style={styles.totalDetalle}>
+                            {filtradas.length} {filtradas.length === 1 ? 'movimiento' : 'movimientos'} ·{' '}
+                            {declinadasFiltradas} {declinadasFiltradas === 1 ? 'declinada' : 'declinadas'}
+                        </Text>
+                    </View>
+                ) : null}
 
                 {hayFiltro && !cargando ? (
                     <View style={styles.resumenFiltro}>
@@ -629,5 +648,31 @@ const styles = StyleSheet.create({
         textAlign: 'center',
         marginTop: 16,
         fontWeight: '600',
+    },
+    totalCaja: {
+        backgroundColor: colores.heroA,
+        borderRadius: 22,
+        padding: 18,
+        marginHorizontal: 20,
+        marginBottom: 6,
+    },
+    totalEtiqueta: {
+        color: colores.textoGastos,
+        opacity: 0.75,
+        fontSize: 13.5,
+        fontWeight: '600',
+    },
+    totalMonto: {
+        color: colores.textoGastos,
+        fontSize: 32,
+        fontWeight: '800',
+        letterSpacing: -1,
+        marginTop: 2,
+    },
+    totalDetalle: {
+        color: colores.textoGastos,
+        opacity: 0.75,
+        fontSize: 12.5,
+        marginTop: 6,
     },
 });

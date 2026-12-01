@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import * as Linking from 'expo-linking';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -57,12 +56,14 @@ type Estado =
     | { tipo: 'ok'; comercio: string; monto: number; categoria: string }
     | { tipo: 'error'; mensaje: string };
 
+// Recuerda el último pago procesado, aunque se abran dos pantallas
+let ultimoProcesado = { clave: '', hora: 0 };
+
 export default function Ingest() {
     const router = useRouter();
     const p = useLocalSearchParams();
     const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' });
     const ultimos = useRef<Datos>({ comercio: '', monto: '', tarjeta: '' });
-    const procesado = useRef({ clave: '', hora: 0 });
 
     const registrar = async (d: Datos) => {
         ultimos.current = d;
@@ -100,30 +101,17 @@ export default function Ingest() {
         }
     };
 
-    // Evita registrar dos veces el mismo enlace en menos de 5 segundos
-    const procesar = (d: Datos) => {
+    // Cada enlace nuevo trae un "t" distinto, así que esto corre una vez por pago
+    useEffect(() => {
+        const d = datosDe(p);
         const clave = `${d.comercio}|${d.monto}|${d.tarjeta}`;
         const ahora = Date.now();
-        if (procesado.current.clave === clave && ahora - procesado.current.hora < 5000) return;
-        procesado.current = { clave, hora: ahora };
+        if (ultimoProcesado.clave === clave && ahora - ultimoProcesado.hora < 5000) {
+            return; // mismo pago abierto dos veces seguidas: no lo duplicamos
+        }
+        ultimoProcesado = { clave, hora: ahora };
         registrar(d);
-    };
-
-    // 1. Cuando la pantalla se abre
-    useEffect(() => {
-        procesar(datosDe(p));
-    }, []);
-
-    // 2. Cuando llega un enlace nuevo con la pantalla ya abierta
-    useEffect(() => {
-        const sub = Linking.addEventListener('url', ({ url }) => {
-            const { path, queryParams } = Linking.parse(url);
-            if (path && path.includes('ingest')) {
-                procesar(datosDe(queryParams));
-            }
-        });
-        return () => sub.remove();
-    }, []);
+    }, [p.t, p.comercio, p.monto, p.tarjeta]);
 
     return (
         <View style={styles.contenedor}>
