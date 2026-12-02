@@ -1,159 +1,184 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { peticion } from '../api';
 import { colores } from '../tema';
+import { guardarUbicacion, obtenerUbicacion } from '../ubicacion';
 
-type Datos = { comercio: string; monto: string; tarjeta: string };
-
-// Toma un parámetro como texto limpio
-const texto = (v: unknown) => {
-    const x = Array.isArray(v) ? v[0] : v;
-    return typeof x === 'string' ? x.trim() : '';
-};
-
-const datosDe = (q: Record<string, unknown> | null | undefined): Datos => ({
-    comercio: texto(q?.comercio),
-    monto: texto(q?.monto),
-    tarjeta: texto(q?.tarjeta),
-});
-
-// Entiende "$27.900", "27.900,00", "COP 27,900.00", "27900"...
-export function leerMonto(bruto: string): number {
-    let s = bruto.replace(/[^\d.,]/g, '');
-    if (!s) return 0;
-    const punto = s.lastIndexOf('.');
-    const coma = s.lastIndexOf(',');
-    if (punto >= 0 && coma >= 0) {
-        const decimal = punto > coma ? '.' : ',';
-        const miles = decimal === '.' ? ',' : '.';
-        s = s.split(miles).join('').replace(decimal, '.');
-    } else {
-        const sep = punto >= 0 ? '.' : coma >= 0 ? ',' : '';
-        if (sep) {
-            const partes = s.split(sep);
-            const sonMiles = partes.length > 2 || partes[partes.length - 1].length === 3;
-            s = sonMiles ? partes.join('') : partes.join('.');
-        }
-    }
-    return Math.round(Number(s)) || 0;
-}
-
-// Categoría automática por reglas (sin IA)
-const REGLAS: [RegExp, string][] = [
-    [/rappi|ifood|mcdonald|burger|kfc|frisby|crepes|juan valdez|restaurante|cafe|\bd1\b|\bara\b|exito|carulla|jumbo|olimpica/i, 'Comida'],
-    [/uber|didi|cabify|indrive|transmilenio|tu ?llave|terpel|primax|texaco|parqueadero/i, 'Transporte'],
-    [/netflix|spotify|disney|hbo|max|youtube|steam|playstation|xbox|cine|cinemark|procinal/i, 'Ocio'],
-    [/drogueria|farmacia|cruz verde|farmatodo|locatel|medic|odonto/i, 'Salud'],
-    [/amazon|mercado ?libre|falabella|zara|h&m|adidas|nike|apple|temu|shein/i, 'Compras'],
-];
-const categoriaPorReglas = (comercio: string) =>
-    REGLAS.find(([r]) => r.test(comercio))?.[1] ?? '';
-
-type Estado =
-    | { tipo: 'cargando' }
-    | { tipo: 'ok'; comercio: string; monto: number; categoria: string }
-    | { tipo: 'error'; mensaje: string };
-
-// Recuerda el último pago procesado, aunque se abran dos pantallas
+// Recuerda el último pago procesado (fuera del componente para que sobreviva si la pantalla se vuelve a montar).
+// Si llega el mismo pago otra vez en menos de 5 segundos, no se registra de nuevo.
 let ultimoProcesado = { clave: '', hora: 0 };
 
+const COMERCIO_POR_DEFECTO = 'Pago con Apple Pay';
+const TARJETA_POR_DEFECTO = 'Apple Pay';
+
+// Textos que llegan cuando el Atajo no reemplazó la variable.
+const SIN_REEMPLAZAR = ['COMERCIO', 'MONTO', 'TARJETA'];
+
+// Convierte lo que llega en la URL en texto limpio (o vacío si no sirve).
+function texto(valor: string | string[] | undefined): string {
+    const v = Array.isArray(valor) ? valor[0] : valor;
+    if (!v) return '';
+    let limpio = v;
+    try {
+        limpio = decodeURIComponent(v);
+    } catch {
+        // Si ya venía decodificado, se usa tal cual.
+    }
+    limpio = limpio.trim();
+    return SIN_REEMPLAZAR.includes(limpio.toUpperCase()) ? '' : limpio;
+}
+
+// Interpreta montos como $27.900 · 27.900,00 · COP 27,900.00 · 27900
+function leerMonto(valor: string): number | null {
+    const solo = valor.replace(/[^\d.,]/g, '');
+    if (!solo || !/\d/.test(solo)) return null;
+
+    let normal = solo;
+    const tienePunto = solo.includes('.');
+    const tieneComa = solo.includes(',');
+
+    if (tienePunto && tieneComa) {
+        // El último separador es el de los decimales.
+        const decimal = solo.lastIndexOf('.') > solo.lastIndexOf(',') ? '.' : ',';
+        const miles = decimal === '.' ? ',' : '.';
+        normal = solo.split(miles).join('').replace(decimal, '.');
+    } else if (tienePunto || tieneComa) {
+        const sep = tienePunto ? '.' : ',';
+        const partes = solo.split(sep);
+        // Varios separadores, o uno solo seguido de 3 dígitos: son miles (27.900). Si no, son decimales (12,50).
+        if (partes.length > 2 || partes[partes.length - 1].length === 3) {
+            normal = partes.join('');
+        } else {
+            normal = partes.join('.');
+        }
+    }
+
+    const numero = Number(normal);
+    return Number.isFinite(numero) && numero > 0 ? Math.round(numero * 100) / 100 : null;
+}
+
+// Categoría automática por palabras clave del comercio.
+const REGLAS: { categoria: string; patron: RegExp }[] = [
+    { categoria: 'Comida', patron: /rappi|ifood|restaurante|rest\b|burger|pizza|kfc|mcdonald|frisby|crepes|juan valdez|starbucks|tostao|oma|cafe|caf[eé]|panader|d1|ara|[eé]xito|carulla|olimpica|jumbo|mercado|supermercado/i },
+    { categoria: 'Transporte', patron: /uber|didi|cabify|indriver|taxi|transmilenio|tullave|terpel|primax|texaco|gasolina|peaje|parqueadero|parking/i },
+    { categoria: 'Ocio', patron: /netflix|spotify|disney|prime video|hbo|max\b|youtube|cine|cinemark|cinecolombia|procinal|steam|playstation|xbox|bar\b|discoteca/i },
+    { categoria: 'Salud', patron: /farmacia|drogueria|droguer[ií]a|cruz verde|locatel|farmatodo|cl[ií]nica|hospital|eps|laboratorio|odont/i },
+    { categoria: 'Compras', patron: /amazon|mercadolibre|mercado libre|falabella|zara|h&m|adidas|nike|apple|alkosto|ktronix|homecenter|tienda|store/i },
+];
+
+function categoriaDe(comercio: string): string | null {
+    const regla = REGLAS.find((r) => r.patron.test(comercio));
+    return regla ? regla.categoria : null;
+}
+
+// Arma los datos del gasto a partir de los parámetros del enlace.
+function datosDe(p: Record<string, string | string[] | undefined>) {
+    const comercio = texto(p.comercio) || COMERCIO_POR_DEFECTO;
+    const tarjeta = texto(p.tarjeta) || TARJETA_POR_DEFECTO;
+    const montoTexto = texto(p.monto);
+    const monto = leerMonto(montoTexto);
+    return { comercio, tarjeta, montoTexto, monto, categoria: categoriaDe(comercio) };
+}
+
+const pesos = (n: number) => '$' + Math.round(n).toLocaleString('es-CO');
+
+type Estado = 'cargando' | 'ok' | 'error';
+
 export default function Ingest() {
-    const router = useRouter();
-    const p = useLocalSearchParams();
-    const [estado, setEstado] = useState<Estado>({ tipo: 'cargando' });
-    const ultimos = useRef<Datos>({ comercio: '', monto: '', tarjeta: '' });
+    const p = useLocalSearchParams<{ comercio?: string; monto?: string; tarjeta?: string; t?: string }>();
+    const [estado, setEstado] = useState<Estado>('cargando');
+    const [mensaje, setMensaje] = useState('Registrando tu pago…');
+    const [resumen, setResumen] = useState('');
 
-    const registrar = async (d: Datos) => {
-        ultimos.current = d;
-        setEstado({ tipo: 'cargando' });
-        const comercio = (d.comercio || 'Pago con Apple Pay').slice(0, 200);
-        const monto = leerMonto(d.monto);
-        const tarjeta = (d.tarjeta || 'Apple Pay').slice(0, 60);
+    const registrar = async () => {
+        const d = datosDe(p);
 
-        if (monto <= 0) {
-            setEstado({ tipo: 'error', mensaje: `No entendí el monto: "${d.monto}"` });
+        if (d.monto === null) {
+            setEstado('error');
+            setMensaje(`No se pudo leer el monto${d.montoTexto ? ` («${d.montoTexto}»)` : ''}. Revisa la variable Cantidad en el Atajo.`);
             return;
         }
 
-        const categoria = categoriaPorReglas(comercio);
-        const cuerpo: any = { merchant: comercio, amount: monto, card: tarjeta };
-        if (categoria) cuerpo.category = categoria;
+        const clave = `${d.comercio}|${d.monto}|${d.tarjeta}`;
+        if (ultimoProcesado.clave === clave && Date.now() - ultimoProcesado.hora < 5000) {
+            setEstado('ok');
+            setMensaje('Este pago ya se registró.');
+            setResumen(`${d.comercio} · ${pesos(d.monto)}`);
+            return;
+        }
+
+        setEstado('cargando');
+        setMensaje('Registrando tu pago…');
+
+        // La ubicación se pide en paralelo: no retrasa el registro del gasto.
+        const ubicacionPendiente = obtenerUbicacion();
 
         try {
-            const r = await peticion('/transactions', {
+            const respuesta = await peticion('/transactions', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(cuerpo),
+                body: JSON.stringify({
+                    merchant: d.comercio,
+                    amount: d.monto,
+                    card: d.tarjeta,
+                    category: d.categoria,
+                }),
             });
-            if (r.ok) {
-                setEstado({ tipo: 'ok', comercio, monto, categoria });
-            } else if (r.status === 401) {
-                setEstado({ tipo: 'error', mensaje: 'Inicia sesión en Cashly y vuelve a intentarlo' });
-            } else {
-                const e = await r.json().catch(() => ({}));
-                const msg = typeof e.error === 'string' ? e.error : JSON.stringify(e.error ?? e);
-                setEstado({ tipo: 'error', mensaje: `Error ${r.status}: ${msg}` });
+
+            if (respuesta.ok) {
+                const datos = await respuesta.json();
+                ultimoProcesado = { clave, hora: Date.now() };
+                setEstado('ok');
+                setMensaje('¡Gasto registrado!');
+                setResumen(`${d.comercio} · ${pesos(d.monto)}${d.categoria ? ` · ${d.categoria}` : ''}`);
+                // Guarda en el teléfono dónde se hizo el gasto, para la pestaña Mapa.
+                guardarUbicacion(datos.id, await ubicacionPendiente);
+                return;
             }
+
+            if (respuesta.status === 401) {
+                setEstado('error');
+                setMensaje('Tu sesión se cerró. Inicia sesión en Cashly y vuelve a intentarlo.');
+                return;
+            }
+
+            const error = await respuesta.json().catch(() => null);
+            setEstado('error');
+            setMensaje(error?.error ? `No se pudo registrar: ${error.error}` : `No se pudo registrar (código ${respuesta.status}).`);
         } catch {
-            setEstado({ tipo: 'error', mensaje: 'No se pudo conectar con el servidor' });
+            setEstado('error');
+            setMensaje('No se pudo conectar con el servidor. Revisa tu conexión y reintenta.');
         }
     };
 
-    // Cada enlace nuevo trae un "t" distinto, así que esto corre una vez por pago
     useEffect(() => {
-        const d = datosDe(p);
-        const clave = `${d.comercio}|${d.monto}|${d.tarjeta}`;
-        const ahora = Date.now();
-        if (ultimoProcesado.clave === clave && ahora - ultimoProcesado.hora < 5000) {
-            return; // mismo pago abierto dos veces seguidas: no lo duplicamos
-        }
-        ultimoProcesado = { clave, hora: ahora };
-        registrar(d);
+        registrar();
     }, [p.t, p.comercio, p.monto, p.tarjeta]);
 
     return (
         <View style={styles.contenedor}>
-            {estado.tipo === 'cargando' && (
-                <>
-                    <ActivityIndicator size="large" color={colores.acento} />
-                    <Text style={styles.titulo}>Registrando pago…</Text>
-                </>
-            )}
+            <View style={styles.tarjeta}>
+                {estado === 'cargando' && <ActivityIndicator size="large" color={colores.acento} />}
+                {estado === 'ok' && <Ionicons name="checkmark-circle" size={64} color={colores.acento} />}
+                {estado === 'error' && <Ionicons name="alert-circle" size={64} color="#E5484D" />}
 
-            {estado.tipo === 'ok' && (
-                <>
-                    <View style={[styles.circulo, { backgroundColor: '#DCFCE7' }]}>
-                        <Ionicons name="checkmark" size={44} color="#16A34A" />
-                    </View>
-                    <Text style={styles.titulo}>Gasto registrado</Text>
-                    <Text style={styles.monto}>$ {estado.monto.toLocaleString('es-CO')}</Text>
-                    <Text style={styles.detalle}>
-                        {estado.comercio}
-                        {estado.categoria ? ` · ${estado.categoria}` : ''}
-                    </Text>
-                </>
-            )}
+                <Text style={styles.titulo}>{mensaje}</Text>
+                {resumen !== '' && estado === 'ok' && <Text style={styles.resumen}>{resumen}</Text>}
 
-            {estado.tipo === 'error' && (
-                <>
-                    <View style={[styles.circulo, { backgroundColor: '#FEE2E2' }]}>
-                        <Ionicons name="alert" size={44} color={colores.gasto} />
-                    </View>
-                    <Text style={styles.titulo}>No se pudo registrar</Text>
-                    <Text style={styles.detalle}>{estado.mensaje}</Text>
-                    <Pressable style={styles.secundario} onPress={() => registrar(ultimos.current)}>
-                        <Text style={styles.textoSecundario}>Reintentar</Text>
+                {estado === 'error' && (
+                    <Pressable style={styles.boton} onPress={registrar}>
+                        <Text style={styles.textoBoton}>Reintentar</Text>
                     </Pressable>
-                </>
-            )}
+                )}
 
-            {estado.tipo !== 'cargando' && (
-                <Pressable style={styles.boton} onPress={() => router.replace('/gastos' as any)}>
-                    <Text style={styles.textoBoton}>Ir a mis gastos</Text>
-                </Pressable>
-            )}
+                {estado !== 'cargando' && (
+                    <Pressable style={styles.botonSecundario} onPress={() => router.replace('/(tabs)/transacciones')}>
+                        <Text style={styles.textoSecundario}>Ver movimientos</Text>
+                    </Pressable>
+                )}
+            </View>
         </View>
     );
 }
@@ -162,59 +187,48 @@ const styles = StyleSheet.create({
     contenedor: {
         flex: 1,
         backgroundColor: colores.fondo,
-        alignItems: 'center',
         justifyContent: 'center',
-        padding: 28,
+        padding: 24,
     },
-    circulo: {
-        width: 84,
-        height: 84,
-        borderRadius: 42,
+    tarjeta: {
+        backgroundColor: colores.tarjeta,
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: colores.bordes,
+        padding: 28,
         alignItems: 'center',
-        justifyContent: 'center',
+        gap: 14,
     },
     titulo: {
-        fontSize: 22,
-        fontWeight: '800',
         color: colores.texto,
-        marginTop: 18,
-    },
-    monto: {
-        fontSize: 36,
-        fontWeight: '800',
-        color: colores.texto,
-        marginTop: 8,
-        letterSpacing: -1,
-    },
-    detalle: {
-        fontSize: 15,
-        color: colores.texto2,
+        fontSize: 20,
+        fontWeight: '700',
         textAlign: 'center',
-        marginTop: 6,
+    },
+    resumen: {
+        color: colores.texto2,
+        fontSize: 16,
+        textAlign: 'center',
     },
     boton: {
         backgroundColor: colores.acento,
-        paddingVertical: 16,
-        borderRadius: 16,
-        alignItems: 'center',
+        borderRadius: 12,
+        paddingVertical: 14,
         alignSelf: 'stretch',
-        marginTop: 32,
+        alignItems: 'center',
+        marginTop: 6,
     },
     textoBoton: {
-        color: '#FFFFFF',
+        color: '#fff',
         fontSize: 16,
-        fontWeight: '800',
+        fontWeight: '700',
     },
-    secundario: {
-        marginTop: 18,
+    botonSecundario: {
         paddingVertical: 10,
-        paddingHorizontal: 22,
-        borderRadius: 12,
-        borderWidth: 1.5,
-        borderColor: colores.bordes,
     },
     textoSecundario: {
-        color: colores.texto,
-        fontWeight: '700',
+        color: colores.texto2,
+        fontSize: 15,
+        fontWeight: '600',
     },
 });

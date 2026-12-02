@@ -36,7 +36,7 @@ export default function TabsLayout() {
     }
 
     if (rol === 'admin') {
-       return <Redirect href={'/resumen' as any} />;
+        return <Redirect href={'/resumen' as any} />;
     }
 
     return (
@@ -69,6 +69,10 @@ export default function TabsLayout() {
             <Tabs.Screen
                 name="reportes"
                 options={{ title: 'Reportes', tabBarIcon: icono('bar-chart', 'bar-chart-outline') }}
+            />
+            <Tabs.Screen
+                name="mapa"
+                options={{ title: 'Mapa', tabBarIcon: icono('map', 'map-outline') }}
             />
             <Tabs.Screen
                 name="perfil"
